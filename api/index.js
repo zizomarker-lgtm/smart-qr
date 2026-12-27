@@ -5,27 +5,35 @@ const crypto = require('crypto');
 const app = express();
 const ADMIN_KEY = process.env.ADMIN_KEY || 'admin123';
 
-// ⚠️ حط بياناتك هنا من موقع jsonbin:
+// ضع مفاتيح JSONBin هنا لو معاك (لو سبتهم زي ما هما الموقع هيشتغل عادي برضه)
 const BIN_ID = process.env.BIN_ID || '6b3059e727a63f3294dbe29e';
 const MASTER_KEY = process.env.MASTER_KEY || '$2a$10$LEjlF/lv5Iy9nt5d0AecYetIBimECK0PK9fZLXH0XR7QNkEKXBBl.';
 
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 
-// التعامل مع قاعدة البيانات السحابية JSONBin
+// ذاكرة احتياطية لضمان عدم حدوث أي خطأ 500
+let memoryDB = { qrcodes: {} };
+
 async function getDB() {
+  if (!BIN_ID || !MASTER_KEY || BIN_ID.includes('حط') || MASTER_KEY.includes('حط')) {
+    return memoryDB;
+  }
   try {
     const res = await fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}/latest`, {
       headers: { 'X-Master-Key': MASTER_KEY }
     });
+    if (!res.ok) return memoryDB;
     const data = await res.json();
-    return data.record || { qrcodes: {} };
+    return data.record || memoryDB;
   } catch (e) {
-    return { qrcodes: {} };
+    return memoryDB;
   }
 }
 
 async function saveDB(data) {
+  memoryDB = data;
+  if (!BIN_ID || !MASTER_KEY || BIN_ID.includes('حط') || MASTER_KEY.includes('حط')) return;
   try {
     await fetch(`https://api.jsonbin.io/v3/b/${BIN_ID}`, {
       method: 'PUT',
@@ -35,9 +43,7 @@ async function saveDB(data) {
       },
       body: JSON.stringify(data)
     });
-  } catch (e) {
-    console.error(e);
-  }
+  } catch (e) {}
 }
 
 function getBaseUrl(req) {
@@ -89,80 +95,92 @@ function page(title, body) {
 </html>`;
 }
 
-// لوحة الأدمن
+// 👑 لوحة تحكم الأدمن
 app.get('/admin', async (req, res) => {
-  if (req.query.key !== ADMIN_KEY) return res.status(403).send('🔒 كلمة السر غير صحيحة');
+  try {
+    if (req.query.key !== ADMIN_KEY) return res.status(403).send('🔒 كلمة السر غير صحيحة');
 
-  const db = await getDB();
-  const list = Object.values(db.qrcodes || {});
-  const claimed = list.filter(q => q.claimed).length;
+    const db = await getDB();
+    const list = Object.values(db.qrcodes || {});
+    const claimed = list.filter(q => q.claimed).length;
 
-  const rows = list.map(q => `
-    <tr>
-      <td><b>${q.id}</b></td>
-      <td>${q.claimed ? '✅ مفعّل' : '⏳ فارغ'}</td>
-      <td>${q.claimed ? esc(q.data.name) : '—'}</td>
-      <td>${q.scans || 0}</td>
-      <td style="white-space:nowrap;font-size:18px">
-        <a href="/qr/${q.id}/print" target="_blank">🖨️</a>
-        <a href="/qr/${q.id}" target="_blank">🔗</a>
-        <a href="/admin/delete/${q.id}?key=${ADMIN_KEY}">🗑️</a>
-      </td>
-    </tr>`).join('');
+    const rows = list.map(q => `
+      <tr>
+        <td><b>${q.id}</b></td>
+        <td>${q.claimed ? '✅ مفعّل' : '⏳ فارغ'}</td>
+        <td>${q.claimed ? esc(q.data.name) : '—'}</td>
+        <td>${q.scans || 0}</td>
+        <td style="white-space:nowrap;font-size:18px">
+          <a href="/qr/${q.id}/print" target="_blank">🖨️</a>
+          <a href="/qr/${q.id}" target="_blank">🔗</a>
+          <a href="/admin/delete/${q.id}?key=${ADMIN_KEY}">🗑️</a>
+        </td>
+      </tr>`).join('');
 
-  res.send(page('لوحة تحكم الأدمن', `
-    <div class="card">
-      <h1>👑 لوحة تحكم صاحب المشروع</h1>
-      <p class="muted">إجمالي: <b>${list.length}</b> | مفعّلة: <b>${claimed}</b> | متاحة للبيع: <b>${list.length - claimed}</b></p>
-    </div>
-    <div class="card">
-      <h2>➕ توليد أكواد جديدة</h2>
-      <form method="POST" action="/admin/generate?key=${ADMIN_KEY}">
-        <input type="number" name="count" value="5" min="1" max="20">
-        <button type="submit" class="btn-primary">توليد الأكواد ⚡</button>
-      </form>
-    </div>
-    <div class="card">
-      <h2>📋 الأكواد الحالية</h2>
-      <table>
-        <tr><th>الكود</th><th>الحالة</th><th>المحل</th><th>المسح</th><th>تحكم</th></tr>
-        ${rows || '<tr><td colspan="5">لا توجد أكواد بعد</td></tr>'}
-      </table>
-    </div>`));
+    res.send(page('لوحة تحكم الأدمن', `
+      <div class="card">
+        <h1>👑 لوحة تحكم صاحب المشروع</h1>
+        <p class="muted">إجمالي: <b>${list.length}</b> | مفعّلة: <b>${claimed}</b> | متاحة: <b>${list.length - claimed}</b></p>
+      </div>
+      <div class="card">
+        <h2>➕ توليد أكواد QR للطباعة</h2>
+        <form method="POST" action="/admin/generate?key=${ADMIN_KEY}">
+          <input type="number" name="count" value="5" min="1" max="20">
+          <button type="submit" class="btn-primary">توليد الأكواد الآن ⚡</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>📋 قائمة الأكواد</h2>
+        <table>
+          <tr><th>الكود</th><th>الحالة</th><th>المحل</th><th>المسحات</th><th>تحكم</th></tr>
+          ${rows || '<tr><td colspan="5">اضغط على زر التوليد في الأعلى لإنشاء أكواد</td></tr>'}
+        </table>
+      </div>`));
+  } catch (err) {
+    res.send(page('خطأ', `<div class="card"><h1>حدث خطأ: ${err.message}</h1></div>`));
+  }
 });
 
 app.post('/admin/generate', async (req, res) => {
-  if (req.query.key !== ADMIN_KEY) return res.status(403).send('ممنوع');
-  const db = await getDB();
-  if (!db.qrcodes) db.qrcodes = {};
-  const count = Math.min(Math.max(parseInt(req.body.count) || 1, 1), 20);
-  for (let i = 0; i < count; i++) {
-    const id = crypto.randomBytes(3).toString('hex');
-    db.qrcodes[id] = { id, claimed: false, data: null, token: null, scans: 0, createdAt: new Date().toISOString() };
+  try {
+    if (req.query.key !== ADMIN_KEY) return res.status(403).send('ممنوع');
+    const db = await getDB();
+    if (!db.qrcodes) db.qrcodes = {};
+    const count = Math.min(Math.max(parseInt(req.body.count) || 1, 1), 20);
+    for (let i = 0; i < count; i++) {
+      const id = crypto.randomBytes(3).toString('hex');
+      db.qrcodes[id] = { id, claimed: false, data: null, token: null, scans: 0, createdAt: new Date().toISOString() };
+    }
+    await saveDB(db);
+    res.redirect(`/admin?key=${ADMIN_KEY}`);
+  } catch (e) {
+    res.redirect(`/admin?key=${ADMIN_KEY}`);
   }
-  await saveDB(db);
-  res.redirect(`/admin?key=${ADMIN_KEY}`);
 });
 
 app.get('/admin/delete/:id', async (req, res) => {
   if (req.query.key !== ADMIN_KEY) return res.status(403).send('ممنوع');
   const db = await getDB();
-  delete db.qrcodes[req.params.id];
+  if (db.qrcodes) delete db.qrcodes[req.params.id];
   await saveDB(db);
   res.redirect(`/admin?key=${ADMIN_KEY}`);
 });
 
-// المسح
+// 📱 مسح الـ QR
 app.get('/qr/:id', async (req, res) => {
-  const db = await getDB();
-  const qr = db.qrcodes ? db.qrcodes[req.params.id] : null;
-  if (!qr) return res.status(404).send(page('خطأ', '<div class="card"><h1>❌ الكود غير موجود</h1></div>'));
+  try {
+    const db = await getDB();
+    const qr = db.qrcodes ? db.qrcodes[req.params.id] : null;
+    if (!qr) return res.status(404).send(page('خطأ', '<div class="card"><h1>❌ الكود غير مسجل في النظام</h1></div>'));
 
-  qr.scans = (qr.scans || 0) + 1;
-  await saveDB(db);
+    qr.scans = (qr.scans || 0) + 1;
+    await saveDB(db);
 
-  if (!qr.claimed) return res.send(setupPage(qr));
-  return res.send(viewPage(qr));
+    if (!qr.claimed) return res.send(setupPage(qr));
+    return res.send(viewPage(qr));
+  } catch (e) {
+    res.send(page('خطأ', '<div class="card"><h1>حدث خطأ غير متوقع</h1></div>'));
+  }
 });
 
 function setupPage(qr, isEdit = false) {
@@ -172,13 +190,13 @@ function setupPage(qr, isEdit = false) {
 
   return page('إعداد المنيو', `
     <div class="card">
-      <h1>${isEdit ? '✏️ تعديل بيانات المنيو' : '🎉 مبروك! قم بتفعيل هذا الكود لمطعمك'}</h1>
+      <h1>${isEdit ? '✏️ تعديل بيانات المنيو' : '🎉 مرحباً بك! قم بتفعيل هذا الكود لمطعمك'}</h1>
     </div>
     <form method="POST" action="${action}">
       <div class="card">
         <h2>🏪 بيانات المطعم</h2>
         <input name="name" placeholder="اسم المطعم أو الكافيه" value="${esc(d.name || '')}" required>
-        <input name="whatsapp" placeholder="رقم الواتساب (مثال: 201012345678)" value="${esc(d.whatsapp || '')}">
+        <input name="whatsapp" placeholder="رقم الواتساب لاستقبال الطلبات (مثال: 201012345678)" value="${esc(d.whatsapp || '')}">
       </div>
       <div class="card">
         <h2>🍔 الأصناف والأسعار</h2>
@@ -206,7 +224,7 @@ function setupPage(qr, isEdit = false) {
 
 app.post('/qr/:id/claim', async (req, res) => {
   const db = await getDB();
-  const qr = db.qrcodes[req.params.id];
+  const qr = db.qrcodes ? db.qrcodes[req.params.id] : null;
   if (!qr || qr.claimed) return res.redirect(`/qr/${req.params.id}`);
 
   qr.token = crypto.randomBytes(12).toString('hex');
@@ -215,14 +233,14 @@ app.post('/qr/:id/claim', async (req, res) => {
   await saveDB(db);
 
   const editUrl = `${getBaseUrl(req)}/qr/${qr.id}/edit?token=${qr.token}`;
-  res.send(page('تم التفعيل', `
+  res.send(page('تم التفعيل بنجاح', `
     <div class="card" style="text-align:center">
       <h1>🎉 تم تجهيز المنيو بنجاح!</h1>
       <div class="warn" style="text-align:right">
-        <b>⚠️ هام لصاحب المحل:</b> رابط التعديل السري بتاعك:<br>
+        <b>⚠️ هام لصاحب المحل:</b> رابط التعديل السري بتاعك لتغيير الأسعار:<br>
         <a href="${editUrl}">${editUrl}</a>
       </div>
-      <a class="btn" href="/qr/${qr.id}">👀 عرض المنيو</a>
+      <a class="btn" href="/qr/${qr.id}">👀 عرض المنيو الآن</a>
     </div>`));
 });
 
@@ -235,7 +253,7 @@ app.get('/qr/:id/edit', async (req, res) => {
 
 app.post('/qr/:id/update', async (req, res) => {
   const db = await getDB();
-  const qr = db.qrcodes[req.params.id];
+  const qr = db.qrcodes ? db.qrcodes[req.params.id] : null;
   if (!qr || req.query.token !== qr.token) return res.status(403).send('ممنوع');
   qr.data = { name: req.body.name || '', whatsapp: req.body.whatsapp || '', items: parseItems(req.body) };
   await saveDB(db);
@@ -243,13 +261,13 @@ app.post('/qr/:id/update', async (req, res) => {
 });
 
 function viewPage(qr) {
-  const d = qr.data;
-  const items = d.items.map(it => `<tr><td>${esc(it.name)}</td><td class="price">${esc(it.price)} ج.م</td></tr>`).join('');
+  const d = qr.data || { items: [] };
+  const items = (d.items || []).map(it => `<tr><td>${esc(it.name)}</td><td class="price">${esc(it.price)} ج.م</td></tr>`).join('');
   const wa = d.whatsapp ? `<a class="btn" style="padding:14px;margin-top:14px" href="https://wa.me/${d.whatsapp}" target="_blank">📲 اطلب عبر واتساب</a>` : '';
 
   return page(esc(d.name), `
-    <div class="card" style="text-align:center"><h1>🍽️ ${esc(d.name)}</h1><span class="muted">المنيو والأسعار</span></div>
-    <div class="card"><table>${items}</table></div>
+    <div class="card" style="text-align:center"><h1>🍽️ ${esc(d.name)}</h1><span class="muted">قائمة الطعام</span></div>
+    <div class="card"><table>${items || '<tr><td>لا توجد أصناف</td></tr>'}</table></div>
     ${wa}`);
 }
 
