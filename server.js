@@ -11,13 +11,12 @@ const ADMIN_KEY = process.env.ADMIN_KEY || 'admin123';
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 
-// رابط الموقع أوتوماتيك
 function getBaseUrl(req) {
   const proto = req.headers['x-forwarded-proto'] || req.protocol;
   return `${proto}://${req.get('host')}`;
 }
 
-// قاعدة بيانات في ملف محلي بسيط
+// قاعدة بيانات (ملف محلي)
 const DB_FILE = path.join(__dirname, 'db.json');
 let db = { qrcodes: {} };
 if (fs.existsSync(DB_FILE)) {
@@ -71,7 +70,7 @@ function page(title, body) {
 </html>`;
 }
 
-// 👑 لوحة تحكم الأدمن
+// لوحة الأدمن
 app.get('/admin', (req, res) => {
   if (req.query.key !== ADMIN_KEY) {
     return res.status(403).send(page('ممنوع', '<div class="card"><h1>🔒 كلمة سر الأدمن غير صحيحة</h1></div>'));
@@ -132,7 +131,7 @@ app.get('/admin/delete/:id', (req, res) => {
   res.redirect(`/admin?key=${ADMIN_KEY}`);
 });
 
-// 📱 فحص ومسح الكود
+// المسح والإعداد
 app.get('/qr/:id', (req, res) => {
   const qr = db.qrcodes[req.params.id];
   if (!qr) return res.status(404).send(page('غير موجود', '<div class="card"><h1>❌ هذا الكود غير مسجل في النظام</h1></div>'));
@@ -151,7 +150,7 @@ function setupPage(qr, isEdit = false) {
 
   return page('إعداد المنيو', `
     <div class="card">
-      <h1>${isEdit ? '✏️ تعديل بيانات المنيو' : '🎉 مبروك! قم بتفعيل هذا الكود لمطعمك'}</h1>
+      <h1>${isEdit ? '✏️ تعديل بيانات المنيو' : '🎉 مرحباً بك! قم بتفعيل هذا الكود لمطعمك'}</h1>
     </div>
     <form method="POST" action="${action}">
       <div class="card">
@@ -197,7 +196,7 @@ app.post('/qr/:id/claim', (req, res) => {
     <div class="card" style="text-align:center">
       <h1>🎉 تم تجهيز المنيو بنجاح!</h1>
       <div class="warn" style="text-align:right">
-        <b>⚠️ هام لصاحب المحل:</b> رابط التعديل السري لتغيير الأسعار:<br>
+        <b>⚠️ هام لصاحب المحل:</b> رابط التعديل السري لتغيير الأسعار مستقبلاً:<br>
         <a href="${editUrl}">${editUrl}</a>
       </div>
       <a class="btn" href="/qr/${qr.id}">👀 عرض المنيو</a>
