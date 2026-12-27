@@ -6,7 +6,7 @@ const app = express();
 const ADMIN_KEY = process.env.ADMIN_KEY || 'admin123';
 
 // ⚠️ حط بياناتك هنا من موقع jsonbin:
-const BIN_ID = process.env.BIN_ID || '6b3052e327a63f3294dbdab6';
+const BIN_ID = process.env.BIN_ID || '6b3059e727a63f3294dbe29e';
 const MASTER_KEY = process.env.MASTER_KEY || '$2a$10$LEjlF/lv5Iy9nt5d0AecYetIBimECK0PK9fZLXH0XR7QNkEKXBBl.';
 
 app.use(express.urlencoded({ extended: true }));
